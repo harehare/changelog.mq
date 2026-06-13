@@ -1,0 +1,107 @@
+# Keep a Changelog parser and serializer for mq
+# https://keepachangelog.com/
+
+def _cl_is_ver_header(line):
+  starts_with(trim(line), "## [")
+end
+
+def _cl_parse_ver_header(line):
+  let t = trim(line)
+  | let b1 = index(t, "[")
+  | let b2 = index(t, "]")
+  | let ver = slice(t, b1 + 1, b2)
+  | let rest = slice(t, b2 + 1, len(t))
+  | let di = index(rest, " - ")
+  | let date = if (di == -1): None else: trim(slice(rest, di + 3, len(rest)))
+  | [ver, date]
+end
+
+def _cl_parse_ver_block(block):
+  let vh = _cl_parse_ver_header(block[0])
+  | let n = len(block)
+  | var cur_sec = ""
+  | var flat = []
+  | var i = 1
+  | let _ = while (i < n):
+      let t = trim(block[i])
+      | if (starts_with(t, "### ")):
+          cur_sec = slice(t, 4, len(t))
+        elif (starts_with(t, "- ") && !is_empty(cur_sec)):
+          flat = flat + [[cur_sec, slice(t, 2, len(t))]]
+      | i += 1
+      | i
+    end
+  | let sec_names = do map(flat, fn(x): x[0];) | uniq() end
+  | let sections = dict(map(sec_names, fn(sec):
+      [sec, map(filter(flat, fn(x): x[0] == sec;), fn(x): x[1];)]
+    end))
+  | {version: vh[0], date: vh[1], sections: sections}
+end
+
+# Parses a Keep a Changelog formatted string.
+# Returns {title, versions} where versions is an ordered array of
+# {version, date, sections} objects.
+def changelog_parse(input):
+  let ls = lines(to_string(input))
+  | let n = len(ls)
+  | var title = ""
+  | var i = 0
+  | let _ = while (i < n && is_empty(title)):
+      let t = trim(ls[i])
+      | if (starts_with(t, "# ") && !starts_with(t, "## ")):
+          title = slice(t, 2, len(t))
+      | i += 1
+      | i
+    end
+  | let ver_starts = do foreach (k, range(n)): if (_cl_is_ver_header(ls[k])): k; | compact();
+  | let nv = len(ver_starts)
+  | let ver_ends = ver_starts + n
+  | let versions = do
+      var j = 0
+      | var result = []
+      | let _ = while (j < nv):
+          result = result + [_cl_parse_ver_block(ls[ver_starts[j]:ver_ends[j + 1]])]
+          | j += 1
+          | result
+        end
+      | result
+    end
+  | {title: title, versions: versions}
+end
+
+# Serializes changelog data back to Keep a Changelog Markdown format.
+def changelog_stringify(data):
+  let title_line = "# " + get_or(data, "title", "Changelog")
+  | let ver_lines = flat_map(get_or(data, "versions", []), fn(v):
+      let header = "## [" + v["version"] + "]" +
+        if (is_none(v["date"])): "" else: " - " + v["date"]
+      | let section_lines = flat_map(entries(get_or(v, "sections", {})), fn(e):
+          ["### " + e[0]] + map(e[1], fn(entry): "- " + entry;) + [""]
+        end)
+      | [header, ""] + section_lines
+    end)
+  | join([title_line, ""] + ver_lines, "\n")
+end
+
+# Returns the first (latest) version entry, or None if there are none.
+def changelog_latest(data):
+  let vs = get_or(data, "versions", [])
+  | if (is_empty(vs)): None else: vs[0]
+end
+
+# Returns an array of all version strings in order.
+def changelog_versions(data):
+  map(get_or(data, "versions", []), fn(v): v["version"];)
+end
+
+# Returns entries for a section type within a version object, or [] if absent.
+def changelog_entries(version, section_type):
+  let s = get_or(version, "sections", {})
+  | let items = s[section_type]
+  | if (is_none(items)): [] else: items
+end
+
+# Returns true if the changelog contains a version with the given string.
+def changelog_has_version(data, ver):
+  any(get_or(data, "versions", []), fn(v): v["version"] == ver;)
+end

@@ -1,0 +1,180 @@
+include "test"
+| include "changelog"
+|
+
+let sample = "# Changelog\n\nAll notable changes to this project will be documented in this file.\n\n## [Unreleased]\n\n### Added\n- New dashboard feature\n- Export to PDF\n\n## [1.2.0] - 2025-03-01\n\n### Added\n- Dark mode support\n\n### Fixed\n- Login redirect bug\n- Memory leak in worker\n\n## [1.1.0] - 2025-01-15\n\n### Changed\n- Improved performance\n\n### Deprecated\n- Old API endpoint\n\n## [1.0.0] - 2024-12-01\n\n### Added\n- Initial release\n" |
+
+# -- changelog_parse: title --
+
+def test_parse_title():
+  let result = changelog_parse(sample)
+  | assert_eq(result["title"], "Changelog")
+end
+
+def test_parse_custom_title():
+  let result = changelog_parse("# My Project Changes\n\n## [1.0.0] - 2024-01-01\n")
+  | assert_eq(result["title"], "My Project Changes")
+end
+
+# -- changelog_parse: version count --
+
+def test_parse_version_count():
+  let result = changelog_parse(sample)
+  | assert_len(result["versions"], 4)
+end
+
+# -- changelog_parse: version order --
+
+def test_parse_version_order():
+  let result = changelog_parse(sample)
+  | assert_eq(result["versions"][0]["version"], "Unreleased")
+  | assert_eq(result["versions"][1]["version"], "1.2.0")
+  | assert_eq(result["versions"][2]["version"], "1.1.0")
+  | assert_eq(result["versions"][3]["version"], "1.0.0")
+end
+
+# -- changelog_parse: dates --
+
+def test_parse_date():
+  let result = changelog_parse(sample)
+  | assert_eq(result["versions"][1]["date"], "2025-03-01")
+end
+
+def test_parse_unreleased_has_no_date():
+  let result = changelog_parse(sample)
+  | assert_none(result["versions"][0]["date"])
+end
+
+# -- changelog_parse: sections and entries --
+
+def test_parse_unreleased_added():
+  let result = changelog_parse(sample)
+  | let entries = changelog_entries(result["versions"][0], "Added")
+  | assert_len(entries, 2)
+  | assert_eq(entries[0], "New dashboard feature")
+  | assert_eq(entries[1], "Export to PDF")
+end
+
+def test_parse_fixed_entries():
+  let result = changelog_parse(sample)
+  | let entries = changelog_entries(result["versions"][1], "Fixed")
+  | assert_len(entries, 2)
+  | assert_eq(entries[0], "Login redirect bug")
+end
+
+def test_parse_changed_entries():
+  let result = changelog_parse(sample)
+  | let entries = changelog_entries(result["versions"][2], "Changed")
+  | assert_len(entries, 1)
+  | assert_eq(entries[0], "Improved performance")
+end
+
+def test_parse_deprecated_entries():
+  let result = changelog_parse(sample)
+  | let entries = changelog_entries(result["versions"][2], "Deprecated")
+  | assert_len(entries, 1)
+  | assert_eq(entries[0], "Old API endpoint")
+end
+
+def test_parse_missing_section_returns_empty():
+  let result = changelog_parse(sample)
+  | let entries = changelog_entries(result["versions"][0], "Fixed")
+  | assert_empty(entries)
+end
+
+# -- changelog_latest --
+
+def test_latest_is_first():
+  let result = changelog_parse(sample)
+  | let latest = changelog_latest(result)
+  | assert_eq(latest["version"], "Unreleased")
+end
+
+def test_latest_of_empty():
+  let result = changelog_parse("# Changelog\n")
+  | assert_none(changelog_latest(result))
+end
+
+# -- changelog_versions --
+
+def test_versions_list():
+  let result = changelog_parse(sample)
+  | let vs = changelog_versions(result)
+  | assert_len(vs, 4)
+  | assert_eq(vs[0], "Unreleased")
+  | assert_eq(vs[1], "1.2.0")
+  | assert_eq(vs[3], "1.0.0")
+end
+
+# -- changelog_has_version --
+
+def test_has_version_true():
+  let result = changelog_parse(sample)
+  | assert_true(changelog_has_version(result, "1.2.0"))
+end
+
+def test_has_version_unreleased():
+  let result = changelog_parse(sample)
+  | assert_true(changelog_has_version(result, "Unreleased"))
+end
+
+def test_has_version_false():
+  let result = changelog_parse(sample)
+  | assert_false(changelog_has_version(result, "9.9.9"))
+end
+
+# -- changelog_stringify --
+
+def test_stringify_title():
+  let data = {title: "My Log", versions: []}
+  | let result = changelog_stringify(data)
+  | assert_true(starts_with(result, "# My Log"))
+end
+
+def test_stringify_version_with_date():
+  let data = {
+    title: "Changelog",
+    versions: [{
+      version: "1.0.0",
+      date: "2024-01-01",
+      sections: {"Added": ["First feature"]}
+    }]
+  }
+  | let result = changelog_stringify(data)
+  | assert_true(contains(result, "## [1.0.0] - 2024-01-01"))
+  | assert_true(contains(result, "### Added"))
+  | assert_true(contains(result, "- First feature"))
+end
+
+def test_stringify_unreleased_no_date():
+  let data = {
+    title: "Changelog",
+    versions: [{
+      version: "Unreleased",
+      date: None,
+      sections: {"Added": ["WIP feature"]}
+    }]
+  }
+  | let result = changelog_stringify(data)
+  | assert_true(contains(result, "## [Unreleased]"))
+  | assert_false(contains(result, "## [Unreleased] -"))
+end
+
+# -- Round-trip Tests --
+
+def test_roundtrip_full():
+  let data = changelog_parse(sample)
+  | let out = changelog_stringify(data)
+  | let back = changelog_parse(out)
+  | assert_len(back["versions"], 4)
+  | assert_eq(back["versions"][1]["version"], "1.2.0")
+  | assert_eq(back["versions"][1]["date"], "2025-03-01")
+  | assert_len(changelog_entries(back["versions"][1], "Fixed"), 2)
+end
+
+def test_roundtrip_preserves_entries():
+  let data = changelog_parse(sample)
+  | let out = changelog_stringify(data)
+  | let back = changelog_parse(out)
+  | assert_eq(changelog_entries(back["versions"][0], "Added")[0], "New dashboard feature")
+end

@@ -18,6 +18,20 @@ Copy `changelog.mq` to your mq module directory:
 cp changelog.mq ~/.mq/
 ```
 
+### HTTP Import (no local installation needed)
+
+If `mq` was built with the `http-import` feature, you can import directly from GitHub without any local setup. This requires the `--allow-http-import` flag, which is disabled by default:
+
+```sh
+mq --allow-http-import -I raw 'import "github.com/harehare/changelog.mq" | changelog::changelog_parse(.)' CHANGELOG.md
+```
+
+Pin to a specific release with `@vX.Y.Z`:
+
+```sh
+mq --allow-http-import -I raw 'import "github.com/harehare/changelog.mq@v1.0.0" | changelog::changelog_parse(.)' CHANGELOG.md
+```
+
 ## Usage
 
 ```sh

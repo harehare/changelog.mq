@@ -55,7 +55,7 @@ def changelog_parse(input):
     end
   | let ver_starts = do foreach (k, range(n)): if (_cl_is_ver_header(ls[k])): k; | compact();
   | let nv = len(ver_starts)
-  | let ver_ends = ver_starts + n
+  | let ver_ends = ver_starts + [n]
   | let versions = do
       var j = 0
       | var result = []
